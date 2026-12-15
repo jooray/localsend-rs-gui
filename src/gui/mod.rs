@@ -139,6 +139,7 @@ pub enum Msg {
     Dismiss(u64),
     ClearFinished,
     OpenFolder,
+    OpenSupport,
     Copy(String),
     DismissNotice,
 
@@ -636,6 +637,13 @@ impl App {
                     self.notice(format!("Files are in {dir}"));
                 }
             }
+            Msg::OpenSupport => {
+                let opener = if cfg!(target_os = "macos") { "open" } else { "xdg-open" };
+                let url = support_url(self.colors().dark);
+                if std::process::Command::new(opener).arg(&url).spawn().is_err() {
+                    self.notice(format!("Open {url} in a browser"));
+                }
+            }
             Msg::Copy(text) => return iced::clipboard::write(text),
             Msg::DismissNotice => self.notice = None,
 
@@ -885,4 +893,24 @@ fn write_png(path: &std::path::Path, shot: &window::Screenshot) -> anyhow::Resul
     encoder.set_depth(png::BitDepth::Eight);
     encoder.write_header()?.write_image_data(&shot.rgba)?;
     Ok(())
+}
+
+/// Show the "Support the project" entry in Settings. It only opens a page in
+/// the system browser.
+pub const SUPPORT_ENABLED: bool = true;
+
+/// The checkout page, opened in the system browser (the app makes no request
+/// itself). Only language and theme go in the URL.
+fn support_url(dark: bool) -> String {
+    let locale = ["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .find_map(|v| std::env::var(v).ok().filter(|s| !s.is_empty()))
+        .unwrap_or_default();
+    let lang = match locale.get(..2) {
+        Some("sk") => "sk",
+        Some("cs") => "cs",
+        _ => "en",
+    };
+    let theme = if dark { "dark" } else { "light" };
+    format!("https://hackyourself.io/support/s/localsend-gui?lang={lang}&theme={theme}&ref=menu")
 }

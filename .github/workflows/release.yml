@@ -1,0 +1,74 @@
+name: release
+
+# Builds every binary on a runner of its own architecture (no cross
+# compiling, no emulation) when a tag v* is pushed, and uploads them with
+# SHA256SUMS to the GitHub release of that tag.
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  linux:
+    strategy:
+      matrix:
+        include:
+          - { runner: ubuntu-latest, arch: x86_64 }
+          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal && rustup default stable
+      - run: cargo test --release
+      - run: cargo build --release
+      - run: target/release/localsend-gui --version && target/release/localsend-gui --help
+      - run: scripts/package-unix.sh linux ${{ matrix.arch }} dist
+      - uses: actions/upload-artifact@v4
+        with: { name: linux-${{ matrix.arch }}, path: dist/*.tar.gz }
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install stable --profile minimal -t aarch64-apple-darwin -t x86_64-apple-darwin && rustup default stable
+      - run: scripts/package-macos.sh dist
+      - run: dist/localsend-gui.app/Contents/MacOS/localsend-gui --version
+      - uses: actions/upload-artifact@v4
+        with: { name: macos, path: dist/*.dmg }
+
+  openbsd:
+    # OpenBSD/amd64 in a VM on an x86_64 runner (KVM): amd64 on amd64.
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: vmactions/openbsd-vm@v1
+        with:
+          release: "8.0"
+          mem: 6144
+          prepare: pkg_add rust
+          run: |
+            set -e
+            sh scripts/openbsd-core.sh
+            cargo build --release
+            target/release/localsend-gui --version
+            target/release/localsend-gui --help
+            sh scripts/package-unix.sh openbsd amd64 dist
+      - uses: actions/upload-artifact@v4
+        with: { name: openbsd-amd64, path: dist/*.tar.gz }
+
+  release:
+    needs: [linux, macos, openbsd]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with: { path: assets, merge-multiple: true }
+      - run: cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1 \
+            || gh release create "${GITHUB_REF_NAME}" --repo "${GITHUB_REPOSITORY}" --draft --title "${GITHUB_REF_NAME}" --generate-notes
+          gh release upload "${GITHUB_REF_NAME}" assets/* --repo "${GITHUB_REPOSITORY}" --clobber

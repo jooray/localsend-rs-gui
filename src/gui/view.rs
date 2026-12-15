@@ -524,6 +524,12 @@ impl App {
         ]
         .spacing(16);
 
+        let form = if super::SUPPORT_ENABLED {
+            form.push(btn(c, Kind::Secondary, text("Support the project").size(14), Some(Msg::OpenSupport)))
+        } else {
+            form
+        };
+
         let mut page = column![
             row![text("Settings").size(24).width(Fill)].align_y(iced::Center),
             scrollable(container(form).padding([0, 4])).height(Fill),
