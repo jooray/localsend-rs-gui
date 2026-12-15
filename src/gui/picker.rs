@@ -181,13 +181,7 @@ impl Picker {
                 .width(Fill)
                 .padding([7, 10])
                 .style(theme::row_button(c, selected))
-                .on_press(if e.is_dir && self.mode == Mode::Items {
-                    Msg::Open(e.path.clone())
-                } else if e.is_dir {
-                    Msg::Open(e.path.clone())
-                } else {
-                    Msg::Toggle(e.path.clone())
-                });
+                .on_press(if e.is_dir { Msg::Open(e.path.clone()) } else { Msg::Toggle(e.path.clone()) });
             let row_el: Element<Msg> = if e.is_dir && self.mode == Mode::Items {
                 row![
                     main,

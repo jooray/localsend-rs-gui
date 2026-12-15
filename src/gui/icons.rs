@@ -8,7 +8,6 @@ use iced::{Color, Length, Point, Rectangle, Renderer, Size, Theme};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Icon {
     Phone,
-    Laptop,
     Desktop,
     Web,
     Headless,
@@ -60,10 +59,6 @@ impl<M> canvas::Program<M> for Glyph {
             Icon::Phone => {
                 draw(&rect(7.0, 2.5, 10.0, 19.0, 2.5));
                 draw(&line(p(10.5, 18.5), p(13.5, 18.5)));
-            }
-            Icon::Laptop => {
-                draw(&rect(4.5, 5.0, 15.0, 10.0, 1.8));
-                draw(&line(p(2.5, 19.0), p(21.5, 19.0)));
             }
             Icon::Desktop => {
                 draw(&rect(3.0, 4.0, 18.0, 12.0, 1.8));

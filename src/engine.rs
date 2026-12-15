@@ -379,10 +379,16 @@ fn device_model() -> String {
 // The engine
 // ---------------------------------------------------------------------------
 
+/// Stop signals of the server and of discovery.
+type StopSenders = (oneshot::Sender<()>, oneshot::Sender<()>);
+
+/// File descriptions, their sources, and the total size.
+type Prepared = (HashMap<String, FileDto>, HashMap<String, FileSource>, u64);
+
 #[derive(Clone)]
 pub struct Engine {
     shared: Arc<Shared>,
-    stop: Arc<Mutex<Option<(oneshot::Sender<()>, oneshot::Sender<()>)>>>,
+    stop: Arc<Mutex<Option<StopSenders>>>,
 }
 
 impl std::fmt::Debug for Engine {
@@ -1040,7 +1046,7 @@ async fn receive_into(
 // Sending
 // ---------------------------------------------------------------------------
 
-fn prepare_payload(payload: Payload) -> Result<(HashMap<String, FileDto>, HashMap<String, FileSource>, u64), String> {
+fn prepare_payload(payload: Payload) -> Result<Prepared, String> {
     match payload {
         Payload::Text(text) => {
             if text.is_empty() {
