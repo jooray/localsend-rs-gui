@@ -945,10 +945,6 @@ fn handle_server_event(sh: &Arc<Shared>, event: ServerEventV2) {
 
 fn accept(sh: &Arc<Shared>, pending: PendingRequest) {
     let ids: HashSet<String> = pending.files.keys().cloned().collect();
-    if pending.decision_tx.send(PrepareUploadDecisionV2::Accept(ids)).is_err() {
-        sh.set_state(pending.id, TransferState::Cancelled, "The request had already ended");
-        return;
-    }
     let session = Arc::new(ReceiveSession {
         id: pending.id,
         session_id: pending.request.id.clone(),
@@ -959,7 +955,15 @@ fn accept(sh: &Arc<Shared>, pending: PendingRequest) {
         counters: Mutex::new(Counters::default()),
         started: Instant::now(),
     });
+    // The session must be known before the sender is told to go ahead: its
+    // first upload can arrive at once, and an upload for an unknown session
+    // is refused with a 500.
     sh.receives.lock().unwrap().insert(session.session_id.clone(), session.clone());
+    if pending.decision_tx.send(PrepareUploadDecisionV2::Accept(ids)).is_err() {
+        sh.receives.lock().unwrap().remove(&session.session_id);
+        sh.set_state(session.id, TransferState::Cancelled, "The request had already ended");
+        return;
+    }
     sh.set_state(session.id, TransferState::Active, "");
 }
 
