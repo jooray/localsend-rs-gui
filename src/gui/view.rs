@@ -270,7 +270,7 @@ impl App {
         container(
             column![
                 icon(Icon::ArrowDown, 34.0, c.accent),
-                text(if self.engine.is_some() { "Ready to receive" } else { "Not receiving" }).size(22),
+                text(if self.engine_error.is_none() && !self.starting { "Ready to receive" } else { "Not receiving" }).size(22),
                 label(format!("Other devices see this one as {}", self.cfg.alias), 14.0, c.muted),
                 label(addr, 13.0, c.muted),
                 Space::new().height(6),
