@@ -16,8 +16,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - { runner: ubuntu-latest, arch: x86_64 }
-          - { runner: ubuntu-24.04-arm, arch: aarch64 }
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -27,7 +29,9 @@ jobs:
       - run: target/release/localsend-gui --version && target/release/localsend-gui --help
       - run: scripts/package-unix.sh linux ${{ matrix.arch }} dist
       - uses: actions/upload-artifact@v4
-        with: { name: linux-${{ matrix.arch }}, path: dist/*.tar.gz }
+        with:
+          name: linux-${{ matrix.arch }}
+          path: dist/*.tar.gz
 
   macos:
     runs-on: macos-14
@@ -37,7 +41,9 @@ jobs:
       - run: scripts/package-macos.sh dist
       - run: dist/localsend-gui.app/Contents/MacOS/localsend-gui --version
       - uses: actions/upload-artifact@v4
-        with: { name: macos, path: dist/*.dmg }
+        with:
+          name: macos
+          path: dist/*.dmg
 
   openbsd:
     # OpenBSD/amd64 in a VM on an x86_64 runner (KVM): amd64 on amd64.
@@ -57,14 +63,18 @@ jobs:
             target/release/localsend-gui --help
             sh scripts/package-unix.sh openbsd amd64 dist
       - uses: actions/upload-artifact@v4
-        with: { name: openbsd-amd64, path: dist/*.tar.gz }
+        with:
+          name: openbsd-amd64
+          path: dist/*.tar.gz
 
   release:
     needs: [linux, macos, openbsd]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
-        with: { path: assets, merge-multiple: true }
+        with:
+          path: assets
+          merge-multiple: true
       - run: cd assets && sha256sum * > SHA256SUMS && cat SHA256SUMS
       - env:
           GH_TOKEN: ${{ github.token }}
