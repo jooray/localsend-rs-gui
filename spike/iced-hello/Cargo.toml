@@ -1,0 +1,12 @@
+[package]
+name = "iced-hello"
+version = "0.0.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+iced = { version = "0.14", default-features = false, features = ["tiny-skia", "wayland", "x11", "thread-pool", "crisp"] }
+
+png = "0.17"
+
+[workspace]
