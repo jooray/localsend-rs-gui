@@ -66,7 +66,7 @@ Download from the [latest release](https://github.com/jooray/localsend-rs-gui/re
 **macOS.** Open the dmg and drag the app to Applications. The app is signed
 ad hoc but not notarized (there is no paid Apple developer account behind
 it), so Gatekeeper refuses the first start: right-click the app, choose Open,
-then Open again. Or, from a terminal, `xattr -dr com.apple.quarantine
+then Open again. Or, from a terminal, `xattr -d com.apple.quarantine
 /Applications/localsend-gui.app`. macOS asks once to allow access to the
 local network; allow it, or no device will show up.
 
