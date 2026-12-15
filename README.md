@@ -25,6 +25,65 @@ all.
 (The screenshots use made-up devices; `LOCALSEND_GUI_DEMO=main` and friends
 produce them, see "Development".)
 
+## Why
+
+The official LocalSend app is written in Flutter, and Flutter does not run on
+OpenBSD. This is a small native Rust program on LocalSend's own Rust core
+instead, so it runs on OpenBSD, Linux and macOS, draws everything on the CPU
+with a software renderer, and needs no GPU. It was made for
+[OmakaseBSD](https://omakasebsd.org), an opinionated OpenBSD desktop
+distribution, which needed a way to move files to and from phones and other
+computers.
+
+Compared with the official LocalSend 1.19.0 on one Mac (Apple M2 Max, macOS
+27.2), measured on 15 December 2026:
+
+| | localsend-gui 0.1.0 | official LocalSend 1.19.0 |
+|---|---|---|
+| Installed size of the app | 17 MB (universal, arm64 and x86_64 in one binary; the arm64 binary alone is 8.3 MB) | 145 MB |
+| Memory (RSS) 5 s after the window appeared | 101 to 103 MB | 153 to 155 MB |
+| Start until a window is on screen | 0.40 to 0.89 s | 0.57 to 0.75 s |
+
+How: three runs of each, started with `open`, a script polled the window list
+for a new window of that application and then read the resident set size
+(`ps`) five seconds later. Start-up time is about the same; the difference is
+in size and memory. The official app's download size was not measured.
+These numbers are from macOS only; nothing was measured on OpenBSD or Linux.
+
+## Install
+
+Download from the [latest release](https://github.com/jooray/localsend-rs-gui/releases/latest).
+`SHA256SUMS` lists the checksum of every file.
+
+| System | File |
+|---|---|
+| macOS 11 or newer, Apple silicon and Intel | `localsend-gui-0.1.0-macos-universal.dmg` |
+| Linux x86_64 | `localsend-gui-0.1.0-linux-x86_64.tar.gz` |
+| Linux aarch64 | `localsend-gui-0.1.0-linux-aarch64.tar.gz` |
+| OpenBSD 8.0 amd64 | `localsend-gui-0.1.0-openbsd-amd64.tar.gz` |
+| OpenBSD 8.0 arm64 | `localsend-gui-0.1.0-openbsd-arm64.tar.gz` |
+
+**macOS.** Open the dmg and drag the app to Applications. The app is signed
+ad hoc but not notarized (there is no paid Apple developer account behind
+it), so Gatekeeper refuses the first start: right-click the app, choose Open,
+then Open again. Or, from a terminal, `xattr -dr com.apple.quarantine
+/Applications/localsend-gui.app`. macOS asks once to allow access to the
+local network; allow it, or no device will show up.
+
+**Linux and OpenBSD.** Unpack the archive; it holds the binary, a `.desktop`
+file, the icon and the licences. Put the binary in your `PATH`, for example:
+
+    tar xzf localsend-gui-0.1.0-linux-x86_64.tar.gz
+    cd localsend-gui-0.1.0-linux-x86_64
+    install -m 755 localsend-gui ~/.local/bin/
+    install -m 644 localsend-gui.desktop ~/.local/share/applications/
+    install -m 644 localsend-gui.png ~/.local/share/icons/
+
+It needs a Wayland or X11 session and `libxkbcommon` (on OpenBSD
+`pkg_add libxkbcommon`; a desktop usually has it). The Linux builds were
+built and started with `--version` by CI; the window itself was run on
+macOS and OpenBSD/arm64 only.
+
 ## What it does
 
 * **Finds devices** by multicast announcements, by scanning the local /24
@@ -90,7 +149,7 @@ expect a few hundred MB of downloads once.
 
 At run time the app loads `libxkbcommon` and talks to Wayland or X11 itself
 (no GTK, no GL). Install your distribution's `libxkbcommon` package if it is
-not there already. *Not yet built or run on Linux by the author.*
+not there already.
 
 ### OpenBSD
 
@@ -161,12 +220,20 @@ listener, sending, receiving) behind a small API that emits events;
   use the file browser or the command line there.
 * On OpenBSD the compositor gets no application id (iced only sets it on
   Linux), so window rules by class (floating, size) cannot match yet.
+* The macOS app is not notarized; see Install.
 * "Share via link" and the browser upload page of the core are not built in.
 * No desktop notification for an incoming request: the request appears in
   the window.
 * A device that leaves the network stays in the list until the app restarts.
 * Pairing is one-sided trust ("accept without asking"); there is no mutual
   pairing handshake, the protocol has none in v2.
+
+## Support
+
+If it is useful to you, you can
+[support the project](https://hackyourself.io/support/s/localsend-gui?ref=web).
+The same link is under Settings in the app; it opens in your browser, the app
+itself makes no request.
 
 ## Licence
 
