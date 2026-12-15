@@ -1,0 +1,16 @@
+localsend-gui
+Licensed under either of the Apache License 2.0 (LICENSE-APACHE) or the MIT
+license (LICENSE-MIT), at your option.
+
+This product includes software developed by the LocalSend project
+(https://github.com/localsend/localsend): the `localsend` core crate
+(packages/core), used unmodified as a pinned git dependency (v1.19.1), under
+the Apache License 2.0. On OpenBSD a one-line patch to a copy of that crate is
+applied by scripts/openbsd-core.sh (patches/0001-core-openbsd-tcp-keepalive.patch).
+
+The Inter typeface (assets/fonts/Inter-Regular.ttf) is (c) The Inter Project
+Authors and licensed under the SIL Open Font License 1.1 (see
+assets/fonts/Inter-LICENSE.txt).
+
+"LocalSend" is the name of a separate project; this application is an
+independent client of its protocol and is not affiliated with it.
