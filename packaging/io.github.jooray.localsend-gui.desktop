@@ -4,11 +4,11 @@ Name=LocalSend
 GenericName=Local file sharing
 Comment=Send files and text to nearby devices over your own network
 Exec=localsend-gui %F
-Icon=localsend-gui
+Icon=io.github.jooray.localsend-gui
 Terminal=false
 Categories=Network;FileTransfer;
 Keywords=LocalSend;share;send;receive;airdrop;
-StartupWMClass=localsend-gui
+StartupWMClass=io.github.jooray.localsend-gui
 Actions=Receive;
 
 [Desktop Action Receive]

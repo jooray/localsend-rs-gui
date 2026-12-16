@@ -1,6 +1,6 @@
 [package]
 name = "localsend-gui"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2021"
 description = "A small desktop GUI for LocalSend (LAN file and text sharing, protocol v2)"
 license = "MIT OR Apache-2.0"
@@ -39,3 +39,10 @@ lto = "thin"
 codegen-units = 1
 strip = true
 panic = "abort"
+
+# iced 0.14 sets the window's application id only on Linux. These two crates
+# are copies of iced_core 0.14.0 and iced_winit 0.14.1 with that cfg widened to
+# the other Unix systems winit supports (see third_party/README.md).
+[patch.crates-io]
+iced_core = { path = "third_party/iced_core" }
+iced_winit = { path = "third_party/iced_winit" }

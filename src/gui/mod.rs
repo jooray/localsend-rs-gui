@@ -50,11 +50,12 @@ pub fn run(launch: Launch) -> iced::Result {
         min_size: Some(iced::Size::new(480.0, 520.0)),
         ..Default::default()
     };
-    #[cfg(target_os = "linux")]
+    // Needs the patched iced in third_party/ on the BSDs (see README).
+    #[cfg(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "dragonfly"))]
     {
-        settings.platform_specific.application_id = "localsend-gui".to_string();
+        settings.platform_specific.application_id = APP_ID.to_string();
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(any(target_os = "linux", target_os = "freebsd", target_os = "netbsd", target_os = "openbsd", target_os = "dragonfly")))]
     let _ = &mut settings;
     iced::application(App::boot, App::update, App::view)
         .title(|_: &App| "LocalSend".to_string())
@@ -897,6 +898,9 @@ fn write_png(path: &std::path::Path, shot: &window::Screenshot) -> anyhow::Resul
 
 /// Show the "Support the project" entry in Settings. It only opens a page in
 /// the system browser.
+/// The Wayland app id / X11 class; the name of the .desktop file.
+pub const APP_ID: &str = "io.github.jooray.localsend-gui";
+
 pub const SUPPORT_ENABLED: bool = true;
 
 /// The checkout page, opened in the system browser (the app makes no request

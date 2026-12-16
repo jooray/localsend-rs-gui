@@ -12,7 +12,7 @@ tmp=$(mktemp -d)
 d="$tmp/$name"
 mkdir -p "$d"
 cp target/release/localsend-gui "$d/"
-cp packaging/localsend-gui.desktop packaging/icon/localsend-gui.png README.md LICENSE-MIT LICENSE-APACHE NOTICE "$d/"
+cp packaging/io.github.jooray.localsend-gui.desktop packaging/icon/localsend-gui.png README.md LICENSE-MIT LICENSE-APACHE NOTICE "$d/"
 tar czf "$out/$name.tar.gz" -C "$tmp" "$name"
 rm -rf "$tmp"
 echo "$out/$name.tar.gz"

@@ -57,11 +57,11 @@ Download from the [latest release](https://github.com/jooray/localsend-rs-gui/re
 
 | System | File |
 |---|---|
-| macOS 11 or newer, Apple silicon and Intel | `localsend-gui-0.1.0-macos-universal.dmg` |
-| Linux x86_64 | `localsend-gui-0.1.0-linux-x86_64.tar.gz` |
-| Linux aarch64 | `localsend-gui-0.1.0-linux-aarch64.tar.gz` |
-| OpenBSD 8.0 amd64 | `localsend-gui-0.1.0-openbsd-amd64.tar.gz` |
-| OpenBSD 8.0 arm64 | `localsend-gui-0.1.0-openbsd-arm64.tar.gz` |
+| macOS 11 or newer, Apple silicon and Intel | `localsend-gui-0.1.1-macos-universal.dmg` |
+| Linux x86_64 | `localsend-gui-0.1.1-linux-x86_64.tar.gz` |
+| Linux aarch64 | `localsend-gui-0.1.1-linux-aarch64.tar.gz` |
+| OpenBSD 8.0 amd64 | `localsend-gui-0.1.1-openbsd-amd64.tar.gz` |
+| OpenBSD 8.0 arm64 | `localsend-gui-0.1.1-openbsd-arm64.tar.gz` |
 
 **macOS.** Open the dmg and drag the app to Applications. The app is signed
 ad hoc but not notarized (there is no paid Apple developer account behind
@@ -73,11 +73,11 @@ local network; allow it, or no device will show up.
 **Linux and OpenBSD.** Unpack the archive; it holds the binary, a `.desktop`
 file, the icon and the licences. Put the binary in your `PATH`, for example:
 
-    tar xzf localsend-gui-0.1.0-linux-x86_64.tar.gz
-    cd localsend-gui-0.1.0-linux-x86_64
+    tar xzf localsend-gui-0.1.1-linux-x86_64.tar.gz
+    cd localsend-gui-0.1.1-linux-x86_64
     install -m 755 localsend-gui ~/.local/bin/
-    install -m 644 localsend-gui.desktop ~/.local/share/applications/
-    install -m 644 localsend-gui.png ~/.local/share/icons/
+    install -m 644 io.github.jooray.localsend-gui.desktop ~/.local/share/applications/
+    install -m 644 localsend-gui.png ~/.local/share/icons/io.github.jooray.localsend-gui.png
 
 It needs a Wayland or X11 session and `libxkbcommon` (on OpenBSD
 `pkg_add libxkbcommon`; a desktop usually has it). The Linux builds were
@@ -113,7 +113,7 @@ macOS and OpenBSD/arm64 only.
 `localsend-gui photo.jpg notes/` opens the window with those items ready; click
 a device to send. `localsend-gui --receive` opens in receive mode. Both are
 meant for a desktop menu or a file manager's "Open with"
-([`packaging/localsend-gui.desktop`](packaging/localsend-gui.desktop) has an
+([`packaging/io.github.jooray.localsend-gui.desktop`](packaging/io.github.jooray.localsend-gui.desktop) has an
 entry with a "Receive files" action). `--alias`, `--port`, `--download` and
 `--config-dir` apply for one run; `--config-dir` lets a second instance run
 beside the first.
@@ -214,12 +214,18 @@ Layout: `src/engine.rs` is everything that talks LocalSend (discovery, the
 listener, sending, receiving) behind a small API that emits events;
 `src/gui/` is the window; `docs/toolkit.md` records why iced.
 
+The window's application id (`io.github.jooray.localsend-gui`, the Wayland app
+id and X11 class, matching the `.desktop` file) is set by iced only on Linux.
+`third_party/` holds copies of the two iced crates involved, `iced_core` and
+`iced_winit`, with that one `cfg` widened to FreeBSD, NetBSD, OpenBSD and
+DragonFly, so a compositor on OpenBSD can match window rules and the icon.
+Cargo uses them through `[patch.crates-io]`; see `third_party/README.md`. The
+change could go upstream to iced, after which the copies can be dropped.
+
 ## Known gaps
 
 * Drag and drop onto the window does not work on Wayland (winit has none);
   use the file browser or the command line there.
-* On OpenBSD the compositor gets no application id (iced only sets it on
-  Linux), so window rules by class (floating, size) cannot match yet.
 * The macOS app is not notarized; see Install.
 * "Share via link" and the browser upload page of the core are not built in.
 * No desktop notification for an incoming request: the request appears in
