@@ -69,7 +69,7 @@ jobs:
           path: dist/*.tar.gz
 
   release:
-    needs: [linux, macos, openbsd]
+    needs: [linux, openbsd]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/download-artifact@v4
