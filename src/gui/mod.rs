@@ -7,7 +7,7 @@ mod theme;
 mod view;
 
 use crate::cli::Args;
-use crate::config::{Config, ThemeChoice};
+use crate::config::{Config, RunOnly, ThemeChoice};
 use crate::engine::{
     Answer, Device, Engine, Event, IncomingRequest, Options, Payload, TransferId, TransferInfo, TransferState,
 };
@@ -184,6 +184,7 @@ pub enum Shortcut {
 
 pub struct App {
     cfg: Config,
+    run_only: RunOnly,
     draft: Config,
     port_text: String,
     config_dir: PathBuf,
@@ -193,6 +194,8 @@ pub struct App {
     screenshot: Option<PathBuf>,
 
     engine: Option<Engine>,
+    /// Engines replaced by a restart: a send they started may still run.
+    replaced: Vec<Engine>,
     starting: bool,
     engine_error: Option<String>,
     port: u16,
@@ -227,25 +230,19 @@ impl App {
         let launch = LAUNCH.lock().unwrap().take().expect("launch data");
         let Launch { mut cfg, config_dir, identity, args, events_tx, events_rx, screenshot, demo } = launch;
         *EVENTS.lock().unwrap() = Some(events_rx);
-        if let Some(alias) = &args.alias {
-            cfg.alias = alias.clone();
-        }
-        if let Some(port) = args.port {
-            cfg.port = port;
-        }
-        if let Some(dir) = &args.download {
-            cfg.download_dir = dir.clone();
-        }
+        let run_only = RunOnly::apply(&mut cfg, args.alias.clone(), args.port, args.download.clone());
         let mut app = App {
             draft: cfg.clone(),
             port_text: cfg.port.to_string(),
             cfg,
+            run_only,
             config_dir,
             identity,
             events_tx,
             rt: tokio::runtime::Handle::current(),
             screenshot,
             engine: None,
+            replaced: Vec::new(),
             starting: true,
             engine_error: None,
             port: 0,
@@ -358,6 +355,12 @@ impl App {
         self.notice = Some(text.into());
     }
 
+    /// The running engine and the ones it replaced. A transfer id is known to
+    /// one of them at most.
+    fn engines(&self) -> impl Iterator<Item = &Engine> {
+        self.engine.iter().chain(&self.replaced)
+    }
+
     fn has_staged(&self) -> bool {
         !self.staged.is_empty() || self.staged_text.is_some()
     }
@@ -377,15 +380,20 @@ impl App {
             self.notice("The app is not ready to send yet.");
             return;
         };
-        let payload = if let Some(text) = self.staged_text.take() {
-            Payload::Text(text)
+        let payload = if let Some(text) = &self.staged_text {
+            Payload::Text(text.clone())
         } else if !self.staged.is_empty() {
-            Payload::Paths(std::mem::take(&mut self.staged))
+            Payload::Paths(self.staged.clone())
         } else {
             return;
         };
-        if let Err(e) = engine.send(fingerprint, payload, None) {
-            self.notice(e);
+        match engine.send(fingerprint, payload, None) {
+            Ok(_) => {
+                self.staged.clear();
+                self.staged_text = None;
+            }
+            // Keep what was chosen: the user can pick another device.
+            Err(e) => self.notice(e),
         }
     }
 
@@ -409,10 +417,15 @@ impl App {
                 None => self.devices.push(device),
             },
             Event::Request(request) => {
-                self.trust_next = false;
                 self.incoming.push_back(request);
             }
-            Event::RequestWithdrawn(id) => self.incoming.retain(|r| r.id != id),
+            Event::RequestWithdrawn(id) => {
+                // The tick was meant for the request on screen, not the next one.
+                if self.incoming.front().is_some_and(|r| r.id == id) {
+                    self.trust_next = false;
+                }
+                self.incoming.retain(|r| r.id != id);
+            }
             Event::Message { alias, text } => {
                 self.next_key += 1;
                 self.items.insert(0, Item::Message { key: self.next_key, alias, text });
@@ -457,7 +470,7 @@ impl App {
     }
 
     fn save_config(&mut self) {
-        if let Err(e) = self.cfg.save(&self.config_dir) {
+        if let Err(e) = self.run_only.to_save(&self.cfg).save(&self.config_dir) {
             self.notice(format!("Could not save settings: {e:#}"));
         }
     }
@@ -619,7 +632,7 @@ impl App {
             }
 
             Msg::CancelTransfer(id) => {
-                if let Some(engine) = &self.engine {
+                for engine in self.engines() {
                     engine.cancel(id);
                 }
             }
@@ -663,14 +676,14 @@ impl App {
             }
             Msg::PinSubmit => {
                 if let Some(p) = self.pin_prompt.take() {
-                    if let Some(engine) = &self.engine {
+                    for engine in self.engines() {
                         engine.retry_with_pin(p.transfer, p.input.trim().to_string());
                     }
                 }
             }
             Msg::PinCancel => {
                 if let Some(p) = self.pin_prompt.take() {
-                    if let Some(engine) = &self.engine {
+                    for engine in self.engines() {
                         engine.cancel(p.transfer);
                     }
                 }
@@ -777,6 +790,7 @@ impl App {
         if restart {
             self.devices.clear();
             let old = self.engine.take();
+            self.replaced.extend(old.clone());
             return self.start_engine(old);
         }
         if let Some(engine) = &self.engine {
@@ -917,4 +931,68 @@ fn support_url(dark: bool) -> String {
     };
     let theme = if dark { "dark" } else { "light" };
     format!("https://hackyourself.io/support/s/localsend-gui?lang={lang}&theme={theme}&ref=menu")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A window without a network, as the demo mode starts it.
+    fn app(dir: &std::path::Path, args: Args) -> App {
+        static BOOT: Mutex<()> = Mutex::new(());
+        let _one = BOOT.lock().unwrap();
+        let (events_tx, events_rx) = mpsc::unbounded_channel();
+        *LAUNCH.lock().unwrap() = Some(Launch {
+            cfg: Config { alias: "Saved".into(), port: 4000, ..Config::default() },
+            config_dir: dir.to_path_buf(),
+            identity: Identity::generate().unwrap(),
+            args,
+            events_tx,
+            events_rx,
+            screenshot: None,
+            demo: Some("empty".into()),
+        });
+        App::boot().0
+    }
+
+    fn request(id: &str) -> Event {
+        Event::Request(IncomingRequest {
+            id: id.into(),
+            alias: id.into(),
+            fingerprint: id.into(),
+            verified: true,
+            files: vec![],
+            bytes: 0,
+        })
+    }
+
+    #[tokio::test]
+    async fn the_trust_tick_belongs_to_the_request_on_screen() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut app = app(dir.path(), Args::default());
+        let _ = app.on_event(request("phone"));
+        let _ = app.update(Msg::TrustToggle(true));
+        let _ = app.on_event(request("stranger"));
+        assert!(app.trust_next, "a second request must not untick the first");
+        let _ = app.on_event(Event::RequestWithdrawn("phone".into()));
+        assert!(!app.trust_next, "the tick for the phone must not trust the stranger");
+    }
+
+    #[tokio::test]
+    async fn options_for_one_run_are_not_saved() {
+        let dir = tempfile::tempdir().unwrap();
+        let args = Args { alias: Some("Once".into()), port: Some(5000), download: Some("/tmp/once".into()), ..Args::default() };
+        let mut app = app(dir.path(), args);
+        app.cfg.alias = "Once".into(); // the demo renames the device
+        app.cfg.download_dir = "/tmp/once".into();
+        let _ = app.on_event(Event::Trusted { fingerprint: "ab".into(), alias: "Phone".into() });
+        let saved = Config::load(dir.path()).unwrap();
+        assert!(saved.is_trusted("ab"));
+        assert_eq!((saved.alias.as_str(), saved.port), ("Saved", 4000));
+        assert_eq!(saved.download_dir, Config::default().download_dir);
+        // A value typed in the settings is meant to stay.
+        app.cfg.alias = "Typed".into();
+        app.save_config();
+        assert_eq!(Config::load(dir.path()).unwrap().alias, "Typed");
+    }
 }

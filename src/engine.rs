@@ -289,6 +289,13 @@ struct PendingRequest {
     decision_tx: oneshot::Sender<PrepareUploadDecisionV2>,
 }
 
+/// Ids are unique in the whole process, not per engine: saving the settings
+/// replaces the engine, and the window goes on showing the old transfers.
+fn next_id() -> TransferId {
+    static NEXT: AtomicU64 = AtomicU64::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
 struct Shared {
     identity: Identity,
     cfg: RwLock<Config>,
@@ -296,10 +303,11 @@ struct Shared {
     events: mpsc::UnboundedSender<Event>,
     server: Arc<ServerHandle>,
     discovery: Arc<DiscoveryHandle>,
-    next_id: AtomicU64,
     pending: Mutex<HashMap<String, PendingRequest>>,
     receives: Mutex<HashMap<String, Arc<ReceiveSession>>>,
     sends: Mutex<HashMap<TransferId, Arc<SendJob>>>,
+    /// Sends whose files are still being listed. Cancelling takes the id out.
+    preparing: Mutex<HashSet<TransferId>>,
     tasks: TaskTracker,
     handle: tokio::runtime::Handle,
     shutdown: CancellationToken,
@@ -474,10 +482,10 @@ impl Engine {
             events,
             server: Arc::new(server),
             discovery,
-            next_id: AtomicU64::new(1),
             pending: Mutex::new(HashMap::new()),
             receives: Mutex::new(HashMap::new()),
             sends: Mutex::new(HashMap::new()),
+            preparing: Mutex::new(HashSet::new()),
             tasks: TaskTracker::new(),
             handle: tokio::runtime::Handle::current(),
             shutdown: CancellationToken::new(),
@@ -595,36 +603,36 @@ impl Engine {
             .and_then(|c| c.http())
             .map(|h| h.host.clone())
             .ok_or("This device has no usable address.")?;
-        let id = sh.next_id.fetch_add(1, Ordering::Relaxed);
+        let id = next_id();
         let peer = device.device.alias.clone();
         let fingerprint = fingerprint.to_string();
         let spawner = sh.clone();
 
-        spawner.spawn(async move {
-            // Listing a big folder takes a moment: announce the transfer first.
-            let (title, count) = match &payload {
-                Payload::Text(_) => ("Text".to_string(), 1),
-                Payload::Paths(paths) => (describe_paths(paths), paths.len()),
-            };
-            sh.emit(Event::TransferNew(TransferInfo {
-                id,
-                direction: Direction::Send,
-                peer: peer.clone(),
-                title,
-                files: count,
-                bytes: 0,
-            }));
-            sh.set_state(id, TransferState::Waiting, "Preparing");
+        // Listing a big folder takes a moment: announce the transfer first.
+        let (title, count) = match &payload {
+            Payload::Text(_) => ("Text".to_string(), 1),
+            Payload::Paths(paths) => (describe_paths(paths), paths.len()),
+        };
+        sh.preparing.lock().unwrap().insert(id);
+        sh.emit(Event::TransferNew(TransferInfo {
+            id,
+            direction: Direction::Send,
+            peer: peer.clone(),
+            title,
+            files: count,
+            bytes: 0,
+        }));
+        sh.set_state(id, TransferState::Waiting, "Preparing");
 
+        spawner.spawn(async move {
             let prepared = tokio::task::spawn_blocking(move || prepare_payload(payload)).await;
+            let prepared = prepared.unwrap_or_else(|e| Err(e.to_string()));
             let (files, sources, total) = match prepared {
-                Ok(Ok(prepared)) => prepared,
-                Ok(Err(reason)) => {
-                    sh.set_state(id, TransferState::Failed(reason), "");
-                    return;
-                }
-                Err(e) => {
-                    sh.set_state(id, TransferState::Failed(e.to_string()), "");
+                Ok(prepared) => prepared,
+                Err(reason) => {
+                    if sh.preparing.lock().unwrap().remove(&id) {
+                        sh.set_state(id, TransferState::Failed(reason), "");
+                    }
                     return;
                 }
             };
@@ -639,7 +647,15 @@ impl Engine {
                 session_id: Mutex::new(None),
                 host: Mutex::new(host),
             });
-            sh.sends.lock().unwrap().insert(id, job.clone());
+            {
+                // Both under one lock, so that `cancel` finds the transfer in
+                // one place or the other.
+                let mut sends = sh.sends.lock().unwrap();
+                if !sh.preparing.lock().unwrap().remove(&id) {
+                    return; // cancelled meanwhile
+                }
+                sends.insert(id, job.clone());
+            }
             sh.emit(Event::TransferNew(TransferInfo {
                 id,
                 direction: Direction::Send,
@@ -665,6 +681,10 @@ impl Engine {
 
     /// Cancels a transfer in either direction.
     pub fn cancel(&self, id: TransferId) {
+        if self.shared.preparing.lock().unwrap().remove(&id) {
+            self.shared.set_state(id, TransferState::Cancelled, "");
+            return;
+        }
         let job = self.shared.sends.lock().unwrap().get(&id).cloned();
         if let Some(job) = job {
             job.cancel.lock().unwrap().token.cancel();
@@ -685,8 +705,29 @@ impl Engine {
         }
     }
 
+    /// Ends every receive and every request that waits for an answer.
+    async fn end_receives(&self) {
+        let pending: Vec<PendingRequest> = self.shared.pending.lock().unwrap().drain().map(|(_, p)| p).collect();
+        for p in pending {
+            let _ = p.decision_tx.send(PrepareUploadDecisionV2::Decline);
+            self.shared.set_state(p.id, TransferState::Cancelled, "");
+            self.shared.emit(Event::RequestWithdrawn(p.request.id));
+        }
+        let receives: Vec<Arc<ReceiveSession>> = self.shared.receives.lock().unwrap().values().cloned().collect();
+        for session in receives {
+            session.counters.lock().unwrap().cancelled_locally = true;
+            self.shared.server.cancel_v2_session(&session.session_id).await;
+            finish_receive(&self.shared, &session, true);
+            let sh = self.shared.clone();
+            self.shared.spawn(async move { notify_sender_of_cancel(&sh, &session).await });
+        }
+    }
+
     /// Stops the listener and discovery and waits until the port is free.
+    /// What was being received ends as cancelled; a running send goes on and
+    /// can still be cancelled through this engine.
     pub async fn stop(&self) {
+        self.end_receives().await;
         let stop = self.stop.lock().unwrap().take();
         if let Some((server_stop, discovery_stop)) = stop {
             let _ = server_stop.send(());
@@ -695,8 +736,8 @@ impl Engine {
         self.shared.shutdown.cancel();
         let _ = tokio::time::timeout(Duration::from_secs(2), self.shared.server.wait_stopped()).await;
         let _ = tokio::time::timeout(Duration::from_secs(2), self.shared.discovery.wait_stopped()).await;
-        // Unanswered requests are declined by dropping their senders.
-        self.shared.pending.lock().unwrap().clear();
+        // Whatever came in while stopping.
+        self.end_receives().await;
         self.shared.tasks.close();
     }
 }
@@ -846,7 +887,7 @@ fn handle_server_event(sh: &Arc<Shared>, event: ServerEventV2) {
 
             let fingerprint = sender_fingerprint.unwrap_or_else(|| info.fingerprint.clone());
             let sender = SenderTarget { host: ip.to_string(), port: info.port, protocol: info.protocol, fingerprint: fingerprint.clone() };
-            let id = sh.next_id.fetch_add(1, Ordering::Relaxed);
+            let id = next_id();
             let mut listed: Vec<(String, u64)> = files.values().map(|f| (single_line(&f.file_name), f.size)).collect();
             listed.sort_by(|a, b| a.0.cmp(&b.0));
             let bytes = files.values().map(|f| f.size).sum();
@@ -1371,9 +1412,10 @@ async fn ticker(sh: Arc<Shared>) {
     let mut tick = tokio::time::interval(Duration::from_millis(150));
     tick.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
-        tokio::select! {
-            _ = sh.shutdown.cancelled() => return,
-            _ = tick.tick() => {}
+        tick.tick().await;
+        // A send may outlive the listener: report it to its end.
+        if sh.shutdown.is_cancelled() && sh.preparing.lock().unwrap().is_empty() && sh.sends.lock().unwrap().is_empty() {
+            return;
         }
         let sends: Vec<(TransferId, Arc<Progress>)> =
             sh.sends.lock().unwrap().values().map(|j| (j.id, j.progress.clone())).collect();

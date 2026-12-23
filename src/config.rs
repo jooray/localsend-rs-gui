@@ -43,6 +43,47 @@ pub struct Config {
     pub manual_hosts: Vec<String>,
 }
 
+/// What the command line changed for this run only. It is taken out again
+/// when the settings are saved.
+#[derive(Debug, Clone, Default)]
+pub struct RunOnly {
+    /// Each is (the value of this run, the saved value).
+    alias: Option<(String, String)>,
+    port: Option<(u16, u16)>,
+    download_dir: Option<(PathBuf, PathBuf)>,
+}
+
+impl RunOnly {
+    /// Puts the given options into `cfg` and remembers what they replaced.
+    pub fn apply(cfg: &mut Config, alias: Option<String>, port: Option<u16>, download_dir: Option<PathBuf>) -> Self {
+        fn swap<T: Clone>(new: Option<T>, slot: &mut T) -> Option<(T, T)> {
+            new.map(|new| (new.clone(), std::mem::replace(slot, new)))
+        }
+        Self {
+            alias: swap(alias.map(|a| a.trim().to_string()), &mut cfg.alias),
+            port: swap(port, &mut cfg.port),
+            download_dir: swap(download_dir, &mut cfg.download_dir),
+        }
+    }
+
+    /// The settings to write: a value that is still the one of this run
+    /// becomes the saved one again; one the user changed since is kept.
+    pub fn to_save(&self, cfg: &Config) -> Config {
+        fn restore<T: Clone + PartialEq>(over: &Option<(T, T)>, slot: &mut T) {
+            if let Some((run, saved)) = over {
+                if slot == run {
+                    *slot = saved.clone();
+                }
+            }
+        }
+        let mut out = cfg.clone();
+        restore(&self.alias, &mut out.alias);
+        restore(&self.port, &mut out.port);
+        restore(&self.download_dir, &mut out.download_dir);
+        out
+    }
+}
+
 impl Default for Config {
     fn default() -> Self {
         Self {

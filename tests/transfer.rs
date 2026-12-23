@@ -233,3 +233,93 @@ async fn the_receiver_can_cancel() {
     b.engine.cancel(receive_id);
     assert_eq!(final_state(&mut a.events, id).await, TransferState::Cancelled);
 }
+
+/// The receive id and the request of the next transfer that asks at `peer`.
+async fn next_request(peer: &mut Peer) -> (TransferId, localsend_gui::engine::IncomingRequest) {
+    let mut id = None;
+    let request = wait(&mut peer.events, |e| match e {
+        Event::TransferNew(i) if i.direction == Direction::Receive => {
+            id = Some(i.id);
+            None
+        }
+        Event::Request(r) => Some(r.clone()),
+        _ => None,
+    })
+    .await;
+    (id.expect("receive transfer announced"), request)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn transfer_ids_are_not_reused_by_the_engine_of_the_next_restart() {
+    // Saving the settings replaces the engine; the window keeps its list.
+    let mut a = peer("Before", true, "", vec![]).await;
+    let mut b = peer("After", true, "", vec![]).await;
+    let to_b = link(&a, &b).await;
+    let to_a = link(&b, &a).await;
+    let first = new_send(&mut a, &to_b, Payload::Text("one".into())).await;
+    let second = new_send(&mut b, &to_a, Payload::Text("two".into())).await;
+    assert_ne!(first, second);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_transfer_can_be_cancelled_while_it_is_prepared() {
+    let mut a = peer("Sender", true, "", vec![]).await;
+    let mut b = peer("Receiver", true, "", vec![]).await;
+    let device = link(&a, &b).await;
+    let folder = a.dir.path().join("many");
+    std::fs::create_dir_all(&folder).unwrap();
+    for i in 0..500 {
+        std::fs::write(folder.join(format!("{i}.txt")), "x").unwrap();
+    }
+    let id = a.engine.send(&device.fingerprint, Payload::Paths(vec![folder]), None).unwrap();
+    a.engine.cancel(id);
+    assert_eq!(final_state(&mut a.events, id).await, TransferState::Cancelled);
+    tokio::time::sleep(Duration::from_millis(800)).await;
+    while let Ok(event) = b.events.try_recv() {
+        assert!(!matches!(event, Event::Request(_)), "the receiver was asked anyway");
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_ends_the_transfers_it_interrupts() {
+    let mut a = peer("Sender", true, "", vec![]).await;
+    let mut b = peer("Receiver", true, "", vec![]).await;
+    let device = link(&a, &b).await;
+    let file = a.dir.path().join("huge.bin");
+    std::fs::File::create(&file).unwrap().set_len(600_000_000).unwrap();
+    let sent = new_send(&mut a, &device, Payload::Paths(vec![file])).await;
+    let (id, request) = next_request(&mut b).await;
+    b.engine.answer(&request.id, Answer::Accept);
+    wait(&mut b.events, |e| matches!(e, Event::Progress { done, .. } if *done > 0).then_some(())).await;
+    b.engine.stop().await;
+    assert_eq!(final_state(&mut b.events, id).await, TransferState::Cancelled);
+    assert!(final_state(&mut a.events, sent).await.is_final());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stopping_withdraws_a_request_nobody_answered() {
+    let mut a = peer("Sender", true, "", vec![]).await;
+    let mut b = peer("Receiver", true, "", vec![]).await;
+    let device = link(&a, &b).await;
+    let file = a.dir.path().join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    new_send(&mut a, &device, Payload::Paths(vec![file])).await;
+    let (id, request) = next_request(&mut b).await;
+    b.engine.stop().await;
+    assert_eq!(final_state(&mut b.events, id).await, TransferState::Cancelled);
+    wait(&mut b.events, |e| matches!(e, Event::RequestWithdrawn(r) if *r == request.id).then_some(())).await;
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_send_can_be_cancelled_after_its_engine_was_replaced() {
+    let mut a = peer("Sender", true, "", vec![]).await;
+    let mut b = peer("Receiver", true, "", vec![]).await;
+    let device = link(&a, &b).await;
+    let file = a.dir.path().join("a.txt");
+    std::fs::write(&file, "a").unwrap();
+    let sent = new_send(&mut a, &device, Payload::Paths(vec![file])).await;
+    next_request(&mut b).await;
+    a.engine.stop().await;
+    a.engine.cancel(sent);
+    assert_eq!(final_state(&mut a.events, sent).await, TransferState::Cancelled);
+}
