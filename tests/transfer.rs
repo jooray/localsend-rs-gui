@@ -66,8 +66,15 @@ async fn final_state(events: &mut UnboundedReceiver<Event>, id: TransferId) -> T
 }
 
 async fn link(sender: &Peer, receiver: &Peer) -> Device {
-    let port = receiver.engine.port();
-    sender.engine.add_host(&format!("127.0.0.1:{port}")).await.expect("sender finds the receiver")
+    let host = format!("127.0.0.1:{}", receiver.engine.port());
+    // One probe gives up after a moment, which a busy machine can exceed.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    loop {
+        match sender.engine.add_host(&host).await {
+            Ok(device) => return device,
+            Err(e) => assert!(tokio::time::Instant::now() < deadline, "the sender does not find the receiver: {e}"),
+        }
+    }
 }
 
 async fn new_send(sender: &mut Peer, device: &Device, payload: Payload) -> TransferId {

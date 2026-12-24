@@ -1,6 +1,6 @@
 [package]
 name = "localsend-gui"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2021"
 description = "A small desktop GUI for LocalSend (LAN file and text sharing, protocol v2)"
 license = "MIT OR Apache-2.0"

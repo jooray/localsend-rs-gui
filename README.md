@@ -57,11 +57,11 @@ Download from the [latest release](https://github.com/jooray/localsend-rs-gui/re
 
 | System | File |
 |---|---|
-| macOS 11 or newer, Apple silicon and Intel | `localsend-gui-0.1.1-macos-universal.dmg` |
-| Linux x86_64 | `localsend-gui-0.1.1-linux-x86_64.tar.gz` |
-| Linux aarch64 | `localsend-gui-0.1.1-linux-aarch64.tar.gz` |
-| OpenBSD 8.0 amd64 | `localsend-gui-0.1.1-openbsd-amd64.tar.gz` |
-| OpenBSD 8.0 arm64 | `localsend-gui-0.1.1-openbsd-arm64.tar.gz` |
+| macOS 11 or newer, Apple silicon and Intel | `localsend-gui-0.1.2-macos-universal.dmg` |
+| Linux x86_64 | `localsend-gui-0.1.2-linux-x86_64.tar.gz` |
+| Linux aarch64 | `localsend-gui-0.1.2-linux-aarch64.tar.gz` |
+| OpenBSD 8.0 amd64 | `localsend-gui-0.1.2-openbsd-amd64.tar.gz` |
+| OpenBSD 8.0 arm64 | `localsend-gui-0.1.1-openbsd-arm64.tar.gz` ([release 0.1.1](https://github.com/jooray/localsend-rs-gui/releases/tag/v0.1.1)) |
 
 **macOS.** Open the dmg and drag the app to Applications. The app is signed
 ad hoc but not notarized (there is no paid Apple developer account behind
@@ -73,8 +73,8 @@ local network; allow it, or no device will show up.
 **Linux and OpenBSD.** Unpack the archive; it holds the binary, a `.desktop`
 file, the icon and the licences. Put the binary in your `PATH`, for example:
 
-    tar xzf localsend-gui-0.1.1-linux-x86_64.tar.gz
-    cd localsend-gui-0.1.1-linux-x86_64
+    tar xzf localsend-gui-0.1.2-linux-x86_64.tar.gz
+    cd localsend-gui-0.1.2-linux-x86_64
     install -m 755 localsend-gui ~/.local/bin/
     install -m 644 io.github.jooray.localsend-gui.desktop ~/.local/share/applications/
     install -m 644 localsend-gui.png ~/.local/share/icons/io.github.jooray.localsend-gui.png
